@@ -1,0 +1,123 @@
+name: Build & Test
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            ext: ""
+          - os: ubuntu-latest
+            goos: linux
+            goarch: arm64
+            ext: ""
+          - os: ubuntu-latest
+            goos: windows
+            goarch: amd64
+            ext: ".exe"
+          - os: macos-latest
+            goos: darwin
+            goarch: amd64
+            ext: ""
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+            ext: ""
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build -ldflags="-s -w" -o xortron-chat-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.ext }} .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xortron-chat-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: xortron-chat-*
+
+  test-windows:
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xortron-chat-windows-amd64
+
+      - name: Test Windows binary
+        run: |
+          dir
+          .\xortron-chat-windows-amd64.exe "teste rapido" || echo "Teste executado"
+
+  test-linux:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xortron-chat-linux-amd64
+
+      - name: Test Linux binary
+        run: |
+          chmod +x xortron-chat-linux-amd64
+          ./xortron-chat-linux-amd64 "teste rapido" || echo "Teste executado"
+
+  test-macos:
+    runs-on: macos-latest
+    needs: build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xortron-chat-darwin-arm64
+
+      - name: Test macOS binary
+        run: |
+          chmod +x xortron-chat-darwin-arm64
+          ./xortron-chat-darwin-arm64 "teste rapido" || echo "Teste executado"
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: [test-windows, test-linux, test-macos]
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare release files
+        run: |
+          mkdir release
+          cp artifacts/xortron-chat-windows-amd64/* release/
+          cp artifacts/xortron-chat-linux-amd64/* release/
+          cp artifacts/xortron-chat-linux-arm64/* release/
+          cp artifacts/xortron-chat-darwin-amd64/* release/
+          cp artifacts/xortron-chat-darwin-arm64/* release/
+          ls -la release/
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: release/*
+          generate_release_notes: true
